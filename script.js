@@ -161,6 +161,85 @@
     }
   } catch (e) {}
 
+  /* ---------- 3D pipeline: mouse parallax + scroll-driven stage lighting ---------- */
+  try {
+    var pipe = document.getElementById("pipeline");
+    var hero = document.getElementById("hero");
+    var svgEl = pipe && pipe.querySelector("svg");
+    var plNodes = pipe ? Array.prototype.slice.call(pipe.querySelectorAll(".pl-node")) : [];
+    var plConns = pipe ? Array.prototype.slice.call(pipe.querySelectorAll(".pl-connector")) : [];
+    var finePointer = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+
+    if (pipe && svgEl && !reduce) {
+      /* mouse parallax over the hero */
+      if (hero && finePointer) {
+        var raf = null;
+        hero.addEventListener("pointermove", function (e) {
+          if (raf) return;
+          raf = requestAnimationFrame(function () {
+            raf = null;
+            var r = hero.getBoundingClientRect();
+            var px = (e.clientX - r.left) / r.width - 0.5;
+            var py = (e.clientY - r.top) / r.height - 0.5;
+            svgEl.style.setProperty("--pl-ry", (-16 + px * 18).toFixed(2) + "deg");
+            svgEl.style.setProperty("--pl-rx", (7 - py * 12).toFixed(2) + "deg");
+          });
+        });
+        hero.addEventListener("pointerleave", function () {
+          svgEl.style.removeProperty("--pl-ry");
+          svgEl.style.removeProperty("--pl-rx");
+        });
+      }
+
+      /* scroll progress lights the stages in sequence */
+      var ticking = false;
+      function updateStages() {
+        ticking = false;
+        var r = hero.getBoundingClientRect();
+        var range = Math.max(1, r.height * 0.85);
+        var progress = Math.min(1, Math.max(0, -r.top / range));
+        var active = Math.min(plNodes.length - 1, Math.floor(progress * plNodes.length));
+        plNodes.forEach(function (n, i) {
+          n.classList.toggle("active", i === active);
+          n.classList.toggle("done", i < active);
+        });
+        plConns.forEach(function (c, i) { c.classList.toggle("lit", i < active); });
+      }
+      updateStages();
+      window.addEventListener("scroll", function () {
+        if (!ticking) { ticking = true; requestAnimationFrame(updateStages); }
+      }, { passive: true });
+    }
+  } catch (e) {}
+
+  /* ---------- 3D tilt on project cards ---------- */
+  try {
+    var tiltOK = window.matchMedia &&
+      window.matchMedia("(hover: hover) and (pointer: fine)").matches && !reduce;
+    if (tiltOK) {
+      document.querySelectorAll(".project").forEach(function (card) {
+        var frame = null, lastE = null;
+        card.addEventListener("pointermove", function (e) {
+          lastE = e;
+          if (frame) return;
+          frame = requestAnimationFrame(function () {
+            frame = null;
+            var r = card.getBoundingClientRect();
+            var px = (lastE.clientX - r.left) / r.width - 0.5;
+            var py = (lastE.clientY - r.top) / r.height - 0.5;
+            var rx = (-py * 6).toFixed(2), ry = (px * 7).toFixed(2);
+            card.classList.add("tilting");
+            card.style.transform = "translateY(-4px) rotateX(" + rx + "deg) rotateY(" + ry + "deg)";
+          });
+        });
+        card.addEventListener("pointerleave", function () {
+          card.classList.remove("tilting");
+          card.style.transform = "";
+        });
+      });
+    }
+  } catch (e) {}
+
   /* ---------- Pull-cord theme toggle (draggable with spring-back) ---------- */
   try {
     var cord = document.getElementById("cord");

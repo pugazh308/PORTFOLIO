@@ -130,35 +130,35 @@
                             <circle class="pl-pulse p4" cx="150" cy="376" r="4"></circle>
 
                             <!-- node 1: Source -->
-                            <g>
+                            <g class="pl-node" data-stage="0">
                                 <rect class="pl-node-box" x="40" y="8" width="220" height="56" rx="12"></rect>
                                 <path class="pl-icon" d="M64 26h16v20H64z M64 32h16"></path>
                                 <text class="pl-label" x="96" y="32">Source</text>
                                 <text class="pl-sub" x="96" y="48">SQL&nbsp;SERVER · OLTP</text>
                             </g>
                             <!-- node 2: Ingest -->
-                            <g>
+                            <g class="pl-node" data-stage="1">
                                 <rect class="pl-node-box" x="40" y="112" width="220" height="56" rx="12"></rect>
                                 <path class="pl-icon" d="M64 130v16M72 130v16M80 130v16"></path>
                                 <text class="pl-label" x="96" y="136">Ingest</text>
                                 <text class="pl-sub" x="96" y="152">ELT · EXTRACT / LOAD</text>
                             </g>
                             <!-- node 3: Transform -->
-                            <g>
+                            <g class="pl-node" data-stage="2">
                                 <rect class="pl-node-box" x="40" y="216" width="220" height="56" rx="12"></rect>
                                 <path class="pl-icon" d="M64 234l8 8-8 8M74 250h8"></path>
                                 <text class="pl-label" x="96" y="240">Transform</text>
                                 <text class="pl-sub" x="96" y="256">DBT · STAGING→MART</text>
                             </g>
                             <!-- node 4: Warehouse -->
-                            <g>
+                            <g class="pl-node" data-stage="3">
                                 <rect class="pl-node-box" x="40" y="320" width="220" height="56" rx="12"></rect>
                                 <path class="pl-icon" d="M64 338c0-3 4-5 8-5s8 2 8 5-4 5-8 5-8-2-8-5zM64 338v8c0 3 4 5 8 5s8-2 8-5v-8"></path>
                                 <text class="pl-label" x="96" y="344">Warehouse</text>
                                 <text class="pl-sub" x="96" y="360">SNOWFLAKE · GALAXY</text>
                             </g>
                             <!-- node 5: Analytics -->
-                            <g>
+                            <g class="pl-node" data-stage="4">
                                 <rect class="pl-node-box" x="40" y="424" width="220" height="56" rx="12"></rect>
                                 <path class="pl-icon" d="M64 460v-8M72 460v-16M80 460v-10"></path>
                                 <text class="pl-label" x="96" y="448">Analytics</text>

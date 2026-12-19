@@ -315,19 +315,33 @@ html.js .reveal.is-visible { opacity: 1; transform: none; }
 .hero__sub { margin-top: 18px; max-width: 56ch; color: var(--text-secondary); font-size: clamp(1.0625rem, 1.4vw, 1.1875rem); line-height: 1.6; }
 .hero__cta { margin-top: 32px; display: flex; flex-wrap: wrap; gap: 12px; }
 
-/* ===================== HERO SVG PIPELINE ===================== */
+/* ===================== HERO SVG PIPELINE (3D + scroll-reactive) ===================== */
+.hero__visual { perspective: 1100px; perspective-origin: 50% 42%; }
 .pipeline {
   position: relative;
   width: 100%; max-width: 440px; margin-inline: auto;
 }
-.pipeline svg { width: 100%; height: auto; }
-.pl-node-box { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+.pipeline svg {
+  width: 100%; height: auto;
+  transform-origin: 50% 46%;
+  transform: rotateX(var(--pl-rx, 7deg)) rotateY(var(--pl-ry, -16deg));
+  transition: transform .4s cubic-bezier(.22,.61,.36,1);
+  will-change: transform;
+}
+.pl-node-box { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; transition: fill .4s ease, stroke .4s ease, stroke-width .4s ease; }
 .pl-node-accent { fill: none; stroke: var(--accent); stroke-width: 1.5; }
 .pl-label { fill: var(--text); font-family: var(--head); font-weight: 600; font-size: 15px; }
 .pl-sub { fill: var(--text-secondary); font-family: var(--mono); font-size: 10.5px; letter-spacing: .04em; }
 .pl-icon { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .pl-connector { fill: none; stroke: var(--border); stroke-width: 2; }
 .pl-pulse { fill: var(--accent); opacity: 0; }
+
+/* scroll-driven stage lighting */
+.pl-node { transform-box: fill-box; transform-origin: center; transition: transform .4s cubic-bezier(.22,.61,.36,1); }
+.pl-node.done .pl-node-box { stroke: color-mix(in srgb, var(--accent) 48%, var(--border)); }
+.pl-node.active .pl-node-box { stroke: var(--accent); stroke-width: 2.5; fill: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.pl-node.active { transform: scale(1.045); }
+.pl-connector.lit { stroke: color-mix(in srgb, var(--accent) 60%, var(--border)); transition: stroke .4s ease; }
 
 /* animated states (only when JS adds .is-animating AND motion allowed) */
 .pipeline.is-animating .pl-connector {
@@ -351,6 +365,9 @@ html.js .reveal.is-visible { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) {
   .pipeline.is-animating .pl-connector { stroke-dashoffset: 0; animation: none; }
   .pipeline.is-animating .pl-pulse { animation: none; opacity: 0; }
+  .pipeline svg { transform: none; transition: none; }
+  .pl-node, .pl-node-box { transition: none; }
+  .pl-node.active { transform: none; }
 }
 
 /* ===================== STATS ===================== */
@@ -456,6 +473,15 @@ html.js .reveal.is-visible { opacity: 1; transform: none; }
 .project__body .chips { margin-top: auto; margin-bottom: 16px; }
 
 .projects__note { margin-top: 28px; color: var(--text-secondary); font-size: .92rem; }
+
+/* 3D tilt on project cards (fine pointers, motion allowed) */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .projects { perspective: 1100px; }
+  .project { transform-style: preserve-3d; will-change: transform; }
+  .project.tilting { transition: box-shadow .2s ease, border-color .2s ease; }
+  .project.tilting .media { transform: translateZ(26px); transition: transform .2s ease; }
+  .project.tilting .project__body { transform: translateZ(14px); transition: transform .2s ease; }
+}
 
 /* ===================== CERTS / BADGES ===================== */
 .subhead {
