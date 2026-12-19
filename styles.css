@@ -557,6 +557,24 @@ html.js .reveal.is-visible { opacity: 1; transform: none; }
 /* architecture diagram (inline SVG, horizontal) */
 .arch { width: 100%; }
 .arch svg { width: 100%; height: auto; }
+
+/* galaxy-schema 3D constellation */
+.galaxy {
+  position: relative; margin: 20px 0 28px;
+  border: 1px solid var(--border); border-radius: var(--r-card);
+  background: var(--surface); overflow: hidden;
+  height: clamp(260px, 36vw, 360px);
+  cursor: grab;
+}
+.galaxy:active { cursor: grabbing; }
+.galaxy__head {
+  position: absolute; top: 14px; left: 16px; right: 16px; z-index: 1;
+  display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+  pointer-events: none;
+}
+.galaxy__title { font-family: var(--head); font-weight: 600; font-size: .95rem; color: var(--text); }
+.galaxy__hint { font-family: var(--mono); font-size: .62rem; letter-spacing: .06em; text-transform: uppercase; color: var(--text-faint); }
+.galaxy canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .arch-box { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
 .arch-label { fill: var(--text); font-family: var(--head); font-weight: 600; font-size: 13px; }
 .arch-sub { fill: var(--text-secondary); font-family: var(--mono); font-size: 9px; letter-spacing: .03em; }

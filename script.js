@@ -319,6 +319,117 @@
     }
   } catch (e) {}
 
+  /* ---------- Galaxy-schema 3D constellation (Canvas 2D faux-3D) ---------- */
+  try {
+    var gWrap = document.getElementById("galaxy");
+    var gCanvas = document.getElementById("galaxyCanvas");
+    if (gWrap && gCanvas && gCanvas.getContext) {
+      var ctx = gCanvas.getContext("2d");
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var W = 0, H = 0;
+
+      // nodes: 1 central fact + 12 dimensions on a fibonacci sphere
+      var DIMS = 12, R = 1, pts = [];
+      var ga = Math.PI * (3 - Math.sqrt(5));
+      for (var i = 0; i < DIMS; i++) {
+        var y = 1 - (i / (DIMS - 1)) * 2;
+        var rr = Math.sqrt(Math.max(0, 1 - y * y));
+        var th = i * ga;
+        pts.push({ x: Math.cos(th) * rr, y: y, z: Math.sin(th) * rr });
+      }
+
+      function resize() {
+        W = gWrap.clientWidth; H = gWrap.clientHeight;
+        gCanvas.width = Math.round(W * dpr); gCanvas.height = Math.round(H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      resize();
+      if ("ResizeObserver" in window) new ResizeObserver(resize).observe(gWrap);
+
+      var ax = 0.5, ay = 0.4, dragging = false, lx = 0, ly = 0, vy = 0.004;
+
+      function css(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || "#C6F36B"; }
+
+      function draw() {
+        if (!W || !H) return;
+        var accent = css("--accent"), edge = css("--text-faint"), textc = css("--text-secondary");
+        ctx.clearRect(0, 0, W, H);
+        var cx = W / 2, cy = H / 2 + 6, rad = Math.min(W, H) * 0.32, f = rad * 3.2;
+        var cosY = Math.cos(ay), sinY = Math.sin(ay), cosX = Math.cos(ax), sinX = Math.sin(ax);
+        function project(p) {
+          var x = p.x * rad, y = p.y * rad, z = p.z * rad;
+          var x1 = x * cosY - z * sinY, z1 = x * sinY + z * cosY;      // rotate Y
+          var y2 = y * cosX - z1 * sinX, z2 = y * sinX + z1 * cosX;    // rotate X
+          var s = f / (f - z2);
+          return { sx: cx + x1 * s, sy: cy + y2 * s, z: z2, s: s };
+        }
+        var fact = project({ x: 0, y: 0, z: 0 });
+        var proj = pts.map(project);
+        // edges fact -> dim
+        for (var i = 0; i < proj.length; i++) {
+          var d = proj[i];
+          ctx.globalAlpha = 0.10 + 0.22 * ((d.z + rad) / (2 * rad));
+          ctx.strokeStyle = edge; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(fact.sx, fact.sy); ctx.lineTo(d.sx, d.sy); ctx.stroke();
+        }
+        // dims, far first
+        proj.map(function (d, i) { return [d, i]; })
+          .sort(function (a, b) { return a[0].z - b[0].z; })
+          .forEach(function (pair) {
+            var d = pair[0];
+            var depth = (d.z + rad) / (2 * rad);
+            ctx.globalAlpha = 0.4 + 0.6 * depth;
+            ctx.fillStyle = accent;
+            ctx.beginPath(); ctx.arc(d.sx, d.sy, Math.max(2, 4.2 * d.s), 0, 6.283); ctx.fill();
+          });
+        // central fact node (glow)
+        ctx.globalAlpha = 1;
+        ctx.shadowColor = accent; ctx.shadowBlur = 16;
+        ctx.fillStyle = accent;
+        ctx.beginPath(); ctx.arc(fact.sx, fact.sy, 8 * fact.s, 0, 6.283); ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = 0.9; ctx.fillStyle = textc;
+        ctx.font = '600 10px ui-monospace, Menlo, monospace'; ctx.textAlign = "center";
+        ctx.fillText("FACT", fact.sx, fact.sy + 22 * fact.s);
+      }
+
+      var running = false, rafId = null;
+      function loop() {
+        if (!running) return;
+        if (!dragging) { ay += vy; ax += (0.5 - ax) * 0.002; }
+        draw();
+        rafId = requestAnimationFrame(loop);
+      }
+      function start() { if (!running && !reduce) { running = true; loop(); } }
+      function stop() { running = false; if (rafId) cancelAnimationFrame(rafId); }
+
+      // drag
+      gWrap.addEventListener("pointerdown", function (e) {
+        dragging = true; lx = e.clientX; ly = e.clientY;
+        try { gWrap.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+      gWrap.addEventListener("pointermove", function (e) {
+        if (!dragging) return;
+        ay += (e.clientX - lx) * 0.01; ax += (e.clientY - ly) * 0.01;
+        ax = Math.max(-1.2, Math.min(1.2, ax));
+        lx = e.clientX; ly = e.clientY;
+        if (reduce || !running) draw();
+      });
+      function endG() { dragging = false; }
+      gWrap.addEventListener("pointerup", endG);
+      gWrap.addEventListener("pointercancel", endG);
+
+      // run only in view; static first paint for reduced-motion
+      draw();
+      if ("IntersectionObserver" in window) {
+        new IntersectionObserver(function (es) {
+          es.forEach(function (en) { if (en.isIntersecting) start(); else stop(); });
+        }, { threshold: 0.1 }).observe(gWrap);
+      } else { start(); }
+      document.addEventListener("visibilitychange", function () { if (document.hidden) stop(); else start(); });
+    }
+  } catch (e) {}
+
   /* ---------- Footer year ---------- */
   try {
     var yearEl = document.getElementById("year");
