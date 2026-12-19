@@ -319,114 +319,182 @@
     }
   } catch (e) {}
 
-  /* ---------- Galaxy-schema 3D constellation (Canvas 2D faux-3D) ---------- */
+  /* ---------- Galaxy-schema 3D constellation (WebGL / Three.js, lazy-loaded) ---------- */
   try {
     var gWrap = document.getElementById("galaxy");
     var gCanvas = document.getElementById("galaxyCanvas");
-    if (gWrap && gCanvas && gCanvas.getContext) {
-      var ctx = gCanvas.getContext("2d");
-      var dpr = Math.min(window.devicePixelRatio || 1, 2);
-      var W = 0, H = 0;
+    var gFallback = gWrap && gWrap.querySelector(".galaxy__fallback");
 
-      // nodes: 1 central fact + 12 dimensions on a fibonacci sphere
-      var DIMS = 12, R = 1, pts = [];
-      var ga = Math.PI * (3 - Math.sqrt(5));
-      for (var i = 0; i < DIMS; i++) {
-        var y = 1 - (i / (DIMS - 1)) * 2;
-        var rr = Math.sqrt(Math.max(0, 1 - y * y));
-        var th = i * ga;
-        pts.push({ x: Math.cos(th) * rr, y: y, z: Math.sin(th) * rr });
+    function galaxyFail() {
+      if (gCanvas) gCanvas.style.display = "none";
+      if (gFallback) gFallback.hidden = false;
+      if (gWrap) gWrap.style.cursor = "default";
+      var hint = gWrap && gWrap.querySelector(".galaxy__hint");
+      if (hint) hint.style.display = "none";
+    }
+    function webglOK() {
+      try { var c = document.createElement("canvas"); return !!(window.WebGLRenderingContext && (c.getContext("webgl") || c.getContext("experimental-webgl"))); }
+      catch (e) { return false; }
+    }
+
+    if (gWrap && gCanvas && !webglOK()) galaxyFail();
+
+    if (gWrap && gCanvas && webglOK()) {
+      var THREE_URL = "vendor/three.min.js";
+      var booted = false, requested = false;
+
+      function loadThree(cb) {
+        if (window.THREE) return cb();
+        var s = document.createElement("script");
+        s.src = THREE_URL; s.async = true;
+        s.onload = function () { window.THREE ? cb() : galaxyFail(); };
+        s.onerror = galaxyFail;
+        document.head.appendChild(s);
       }
 
-      function resize() {
-        W = gWrap.clientWidth; H = gWrap.clientHeight;
-        gCanvas.width = Math.round(W * dpr); gCanvas.height = Math.round(H * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      function accentColor() {
+        var v = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#C6F36B";
+        try { return new THREE.Color(v); } catch (e) { return new THREE.Color("#C6F36B"); }
       }
-      resize();
-      if ("ResizeObserver" in window) new ResizeObserver(resize).observe(gWrap);
+      function glowTexture() {
+        var c = document.createElement("canvas"); c.width = c.height = 128;
+        var x = c.getContext("2d"), g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+        g.addColorStop(0, "rgba(255,255,255,1)");
+        g.addColorStop(0.25, "rgba(255,255,255,0.75)");
+        g.addColorStop(1, "rgba(255,255,255,0)");
+        x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+        var t = new THREE.CanvasTexture(c); return t;
+      }
 
-      var ax = 0.5, ay = 0.4, dragging = false, lx = 0, ly = 0, vy = 0.004;
+      function boot() {
+        if (booted) return; booted = true;
+        try {
+          var renderer = new THREE.WebGLRenderer({ canvas: gCanvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          renderer.setClearColor(0x000000, 0);
+          var scene = new THREE.Scene();
+          var camera = new THREE.PerspectiveCamera(48, 1, 0.1, 100);
+          camera.position.set(0, 0, 7.4);
+          var group = new THREE.Group(); scene.add(group);
 
-      function css(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || "#C6F36B"; }
+          var col = accentColor();
+          var glow = glowTexture();
+          var ADD = THREE.AdditiveBlending;
 
-      function draw() {
-        if (!W || !H) return;
-        var accent = css("--accent"), edge = css("--text-faint"), textc = css("--text-secondary");
-        ctx.clearRect(0, 0, W, H);
-        var cx = W / 2, cy = H / 2 + 6, rad = Math.min(W, H) * 0.32, f = rad * 3.2;
-        var cosY = Math.cos(ay), sinY = Math.sin(ay), cosX = Math.cos(ax), sinX = Math.sin(ax);
-        function project(p) {
-          var x = p.x * rad, y = p.y * rad, z = p.z * rad;
-          var x1 = x * cosY - z * sinY, z1 = x * sinY + z * cosY;      // rotate Y
-          var y2 = y * cosX - z1 * sinX, z2 = y * sinX + z1 * cosX;    // rotate X
-          var s = f / (f - z2);
-          return { sx: cx + x1 * s, sy: cy + y2 * s, z: z2, s: s };
-        }
-        var fact = project({ x: 0, y: 0, z: 0 });
-        var proj = pts.map(project);
-        // edges fact -> dim
-        for (var i = 0; i < proj.length; i++) {
-          var d = proj[i];
-          ctx.globalAlpha = 0.10 + 0.22 * ((d.z + rad) / (2 * rad));
-          ctx.strokeStyle = edge; ctx.lineWidth = 1;
-          ctx.beginPath(); ctx.moveTo(fact.sx, fact.sy); ctx.lineTo(d.sx, d.sy); ctx.stroke();
-        }
-        // dims, far first
-        proj.map(function (d, i) { return [d, i]; })
-          .sort(function (a, b) { return a[0].z - b[0].z; })
-          .forEach(function (pair) {
-            var d = pair[0];
-            var depth = (d.z + rad) / (2 * rad);
-            ctx.globalAlpha = 0.4 + 0.6 * depth;
-            ctx.fillStyle = accent;
-            ctx.beginPath(); ctx.arc(d.sx, d.sy, Math.max(2, 4.2 * d.s), 0, 6.283); ctx.fill();
+          // dimension positions (fibonacci sphere)
+          var DIMS = 12, RAD = 3, dimPos = [];
+          var GA = Math.PI * (3 - Math.sqrt(5));
+          for (var i = 0; i < DIMS; i++) {
+            var y = 1 - (i / (DIMS - 1)) * 2, r = Math.sqrt(Math.max(0, 1 - y * y)), th = i * GA;
+            dimPos.push(new THREE.Vector3(Math.cos(th) * r * RAD, y * RAD, Math.sin(th) * r * RAD));
+          }
+
+          var mats = []; // track colored materials for theme sync
+          function coreMat() { var m = new THREE.MeshBasicMaterial({ color: col.clone() }); mats.push(m); return m; }
+          function haloMat(op) { var m = new THREE.SpriteMaterial({ map: glow, color: col.clone(), transparent: true, depthWrite: false, blending: ADD, opacity: op }); mats.push(m); return m; }
+
+          function addNode(pos, coreR, haloS, haloOp) {
+            var core = new THREE.Mesh(new THREE.SphereGeometry(coreR, 20, 20), coreMat());
+            core.position.copy(pos); group.add(core);
+            var halo = new THREE.Sprite(haloMat(haloOp));
+            halo.position.copy(pos); halo.scale.set(haloS, haloS, 1); group.add(halo);
+          }
+          // fact (center) + dims
+          addNode(new THREE.Vector3(0, 0, 0), 0.42, 3.0, 0.9);
+          dimPos.forEach(function (p) { addNode(p, 0.15, 1.1, 0.7); });
+
+          // edges
+          var epos = new Float32Array(DIMS * 2 * 3);
+          dimPos.forEach(function (p, k) {
+            epos[k * 6 + 0] = 0; epos[k * 6 + 1] = 0; epos[k * 6 + 2] = 0;
+            epos[k * 6 + 3] = p.x; epos[k * 6 + 4] = p.y; epos[k * 6 + 5] = p.z;
           });
-        // central fact node (glow)
-        ctx.globalAlpha = 1;
-        ctx.shadowColor = accent; ctx.shadowBlur = 16;
-        ctx.fillStyle = accent;
-        ctx.beginPath(); ctx.arc(fact.sx, fact.sy, 8 * fact.s, 0, 6.283); ctx.fill();
-        ctx.shadowBlur = 0;
-        ctx.globalAlpha = 0.9; ctx.fillStyle = textc;
-        ctx.font = '600 10px ui-monospace, Menlo, monospace'; ctx.textAlign = "center";
-        ctx.fillText("FACT", fact.sx, fact.sy + 22 * fact.s);
+          var egeo = new THREE.BufferGeometry(); egeo.setAttribute("position", new THREE.BufferAttribute(epos, 3));
+          var emat = new THREE.LineBasicMaterial({ color: col.clone(), transparent: true, opacity: 0.22, blending: ADD, depthWrite: false }); mats.push(emat);
+          group.add(new THREE.LineSegments(egeo, emat));
+
+          // travelling data pulses along a subset of edges
+          var PN = DIMS, flows = [], fpos = new Float32Array(PN * 3);
+          for (var j = 0; j < PN; j++) flows.push({ e: j, t: Math.random(), s: 0.004 + Math.random() * 0.006 });
+          var fgeo = new THREE.BufferGeometry(); fgeo.setAttribute("position", new THREE.BufferAttribute(fpos, 3));
+          var fmat = new THREE.PointsMaterial({ size: 0.5, map: glow, color: col.clone(), transparent: true, depthWrite: false, blending: ADD, sizeAttenuation: true }); mats.push(fmat);
+          group.add(new THREE.Points(fgeo, fmat));
+
+          // faint starfield for depth
+          var SN = 240, spos = new Float32Array(SN * 3);
+          for (var s2 = 0; s2 < SN; s2++) {
+            var rr = 7 + Math.random() * 9, u = Math.random() * 2 - 1, aa = Math.random() * Math.PI * 2, sr = Math.sqrt(1 - u * u);
+            spos[s2 * 3] = Math.cos(aa) * sr * rr; spos[s2 * 3 + 1] = u * rr; spos[s2 * 3 + 2] = Math.sin(aa) * sr * rr;
+          }
+          var sgeo = new THREE.BufferGeometry(); sgeo.setAttribute("position", new THREE.BufferAttribute(spos, 3));
+          var smat = new THREE.PointsMaterial({ size: 0.06, map: glow, color: col.clone(), transparent: true, opacity: 0.5, depthWrite: false, blending: ADD }); mats.push(smat);
+          var stars = new THREE.Points(sgeo, smat); scene.add(stars);
+
+          function updateFlows() {
+            for (var m = 0; m < PN; m++) {
+              var fl = flows[m]; fl.t += fl.s; if (fl.t > 1) { fl.t = 0; fl.e = Math.floor(Math.random() * DIMS); }
+              var p = dimPos[fl.e];
+              fpos[m * 3] = p.x * fl.t; fpos[m * 3 + 1] = p.y * fl.t; fpos[m * 3 + 2] = p.z * fl.t;
+            }
+            fgeo.attributes.position.needsUpdate = true;
+          }
+
+          function resize() {
+            var w = gWrap.clientWidth, h = gWrap.clientHeight;
+            renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+          }
+          resize();
+          if ("ResizeObserver" in window) new ResizeObserver(resize).observe(gWrap);
+
+          // interaction
+          var rotX = 0.3, rotY = 0.4, velY = 0.0025, dragging = false, px = 0, py = 0;
+          gWrap.addEventListener("pointerdown", function (e) { dragging = true; px = e.clientX; py = e.clientY; try { gWrap.setPointerCapture(e.pointerId); } catch (_) {} });
+          gWrap.addEventListener("pointermove", function (e) {
+            if (!dragging) return;
+            rotY += (e.clientX - px) * 0.008; rotX += (e.clientY - py) * 0.008;
+            rotX = Math.max(-1.2, Math.min(1.2, rotX)); px = e.clientX; py = e.clientY;
+            if (reduce) renderOnce();
+          });
+          function endG() { dragging = false; }
+          gWrap.addEventListener("pointerup", endG);
+          gWrap.addEventListener("pointercancel", endG);
+
+          function applyRot() { group.rotation.x = rotX; group.rotation.y = rotY; stars.rotation.y = rotY * 0.3; }
+          function renderOnce() { applyRot(); renderer.render(scene, camera); }
+
+          var running = false, rafId = null;
+          function frame() {
+            if (!running) return;
+            if (!dragging) { rotY += velY; }
+            applyRot(); updateFlows(); renderer.render(scene, camera);
+            rafId = requestAnimationFrame(frame);
+          }
+          function start() { if (!running && !reduce) { running = true; frame(); } }
+          function stop() { running = false; if (rafId) cancelAnimationFrame(rafId); }
+
+          // theme sync
+          new MutationObserver(function () {
+            var c = accentColor(); mats.forEach(function (m) { m.color.copy(c); });
+            if (reduce || !running) renderOnce();
+          }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+          renderOnce();
+          if ("IntersectionObserver" in window) {
+            new IntersectionObserver(function (es) { es.forEach(function (en) { en.isIntersecting ? start() : stop(); }); }, { threshold: 0.08 }).observe(gWrap);
+          } else { start(); }
+          document.addEventListener("visibilitychange", function () { if (document.hidden) stop(); else start(); });
+        } catch (e) { galaxyFail(); }
       }
 
-      var running = false, rafId = null;
-      function loop() {
-        if (!running) return;
-        if (!dragging) { ay += vy; ax += (0.5 - ax) * 0.002; }
-        draw();
-        rafId = requestAnimationFrame(loop);
-      }
-      function start() { if (!running && !reduce) { running = true; loop(); } }
-      function stop() { running = false; if (rafId) cancelAnimationFrame(rafId); }
-
-      // drag
-      gWrap.addEventListener("pointerdown", function (e) {
-        dragging = true; lx = e.clientX; ly = e.clientY;
-        try { gWrap.setPointerCapture(e.pointerId); } catch (_) {}
-      });
-      gWrap.addEventListener("pointermove", function (e) {
-        if (!dragging) return;
-        ay += (e.clientX - lx) * 0.01; ax += (e.clientY - ly) * 0.01;
-        ax = Math.max(-1.2, Math.min(1.2, ax));
-        lx = e.clientX; ly = e.clientY;
-        if (reduce || !running) draw();
-      });
-      function endG() { dragging = false; }
-      gWrap.addEventListener("pointerup", endG);
-      gWrap.addEventListener("pointercancel", endG);
-
-      // run only in view; static first paint for reduced-motion
-      draw();
+      // lazy-load Three only when the galaxy nears the viewport
       if ("IntersectionObserver" in window) {
-        new IntersectionObserver(function (es) {
-          es.forEach(function (en) { if (en.isIntersecting) start(); else stop(); });
-        }, { threshold: 0.1 }).observe(gWrap);
-      } else { start(); }
-      document.addEventListener("visibilitychange", function () { if (document.hidden) stop(); else start(); });
+        var lazy = new IntersectionObserver(function (es) {
+          es.forEach(function (en) {
+            if (en.isIntersecting && !requested) { requested = true; lazy.disconnect(); loadThree(boot); }
+          });
+        }, { rootMargin: "700px 0px" });
+        lazy.observe(gWrap);
+      } else { loadThree(boot); }
     }
   } catch (e) {}
 
