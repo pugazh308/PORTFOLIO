@@ -9,6 +9,34 @@
 
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  /* shared, de-duped self-hosted Three.js loader */
+  var _threeCbs = null;
+  function ensureThree(cb) {
+    if (window.THREE) return cb(true);
+    if (_threeCbs) { _threeCbs.push(cb); return; }
+    _threeCbs = [cb];
+    var s = document.createElement("script");
+    s.src = "vendor/three.min.js"; s.async = true;
+    s.onload = function () { var ok = !!window.THREE, q = _threeCbs; _threeCbs = null; q.forEach(function (f) { f(ok); }); };
+    s.onerror = function () { var q = _threeCbs; _threeCbs = null; q.forEach(function (f) { f(false); }); };
+    document.head.appendChild(s);
+  }
+  function webglSupported() {
+    try { var c = document.createElement("canvas"); return !!(window.WebGLRenderingContext && (c.getContext("webgl") || c.getContext("experimental-webgl"))); }
+    catch (e) { return false; }
+  }
+  function glowTex() {
+    var c = document.createElement("canvas"); c.width = c.height = 128;
+    var x = c.getContext("2d"), g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.25, "rgba(255,255,255,0.75)"); g.addColorStop(1, "rgba(255,255,255,0)");
+    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  }
+  function cssColor(name, fallback) {
+    var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+    try { return new THREE.Color(v); } catch (e) { return new THREE.Color(fallback); }
+  }
+
   function revealAll() {
     var els = document.querySelectorAll(".reveal:not(.is-visible)");
     for (var i = 0; i < els.length; i++) els[i].classList.add("is-visible");
@@ -319,6 +347,129 @@
     }
   } catch (e) {}
 
+  /* ---------- Hero pipeline: WebGL upgrade (progressive enhancement over the SVG) ---------- */
+  try {
+    var hpWrap = document.getElementById("pipeline");
+    var hpCanvas = document.getElementById("pipelineCanvas");
+    // WebGL hero is a desktop-only enhancement: on mobile the lightweight SVG
+    // stays, to protect LCP / performance (a large glowing canvas becomes the
+    // LCP element on throttled mobile).
+    var hpDesktop = window.matchMedia && window.matchMedia("(min-width: 1024px) and (pointer: fine)").matches;
+    if (hpWrap && hpCanvas && !reduce && hpDesktop && webglSupported()) {
+      var hpBooted = false;
+      var bootHero = function () {
+        if (hpBooted) return; hpBooted = true;
+        try {
+          var renderer = new THREE.WebGLRenderer({ canvas: hpCanvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          renderer.setClearColor(0x000000, 0);
+          var scene = new THREE.Scene();
+          var camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100); camera.position.set(0, 0, 7.2);
+          var group = new THREE.Group(); scene.add(group);
+          var ADD = THREE.AdditiveBlending, glow = glowTex();
+          var col = cssColor("--accent", "#C6F36B");
+          var mats = [];
+          function coreMat() { var m = new THREE.MeshBasicMaterial({ color: col.clone() }); mats.push(m); return m; }
+          function haloMat(op) { var m = new THREE.SpriteMaterial({ map: glow, color: col.clone(), transparent: true, depthWrite: false, blending: ADD, opacity: op }); mats.push(m); return m; }
+
+          var names = ["Source", "Ingest", "Transform", "Warehouse", "Analytics"];
+          var subs = ["SQL SERVER", "ELT", "dbt", "SNOWFLAKE", "POWER BI"];
+          var ys = [2.5, 1.25, 0, -1.25, -2.5], xn = -1.15;
+          var nodes = [], labels = [];
+
+          function labelSprite(name, sub) {
+            var c = document.createElement("canvas"); c.width = 256; c.height = 80;
+            var x = c.getContext("2d");
+            function draw() {
+              x.clearRect(0, 0, 256, 80);
+              var tc = cssColor("--text", "#F2F4EF"), tc2 = cssColor("--text-secondary", "#A2AAA2");
+              x.textAlign = "left"; x.textBaseline = "middle";
+              x.fillStyle = "#" + tc.getHexString(); x.font = '600 30px "Space Grotesk", system-ui, sans-serif'; x.fillText(name, 6, 28);
+              x.fillStyle = "#" + tc2.getHexString(); x.font = '500 17px "JetBrains Mono", monospace'; x.fillText(sub, 6, 58);
+            }
+            draw();
+            var t = new THREE.CanvasTexture(c);
+            var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
+            s.scale.set(2.2, 0.69, 1);
+            return { s: s, redraw: function () { draw(); t.needsUpdate = true; } };
+          }
+
+          for (var i = 0; i < 5; i++) {
+            var core = new THREE.Mesh(new THREE.SphereGeometry(0.26, 18, 18), coreMat());
+            core.position.set(xn, ys[i], 0); group.add(core);
+            var halo = new THREE.Sprite(haloMat(0.75)); halo.position.set(xn, ys[i], 0); halo.scale.set(1.1, 1.1, 1); group.add(halo);
+            nodes.push({ core: core, halo: halo });
+            var lab = labelSprite(names[i], subs[i]);
+            lab.s.position.set(0.5, ys[i], 0); group.add(lab.s); labels.push(lab);
+          }
+
+          var cpos = new Float32Array(4 * 2 * 3);
+          for (var k = 0; k < 4; k++) { cpos[k * 6] = xn; cpos[k * 6 + 1] = ys[k]; cpos[k * 6 + 2] = 0; cpos[k * 6 + 3] = xn; cpos[k * 6 + 4] = ys[k + 1]; cpos[k * 6 + 5] = 0; }
+          var cgeo = new THREE.BufferGeometry(); cgeo.setAttribute("position", new THREE.BufferAttribute(cpos, 3));
+          var cmat = new THREE.LineBasicMaterial({ color: col.clone(), transparent: true, opacity: 0.3, blending: ADD, depthWrite: false }); mats.push(cmat);
+          group.add(new THREE.LineSegments(cgeo, cmat));
+
+          var PK = 4, pk = [], ppos = new Float32Array(PK * 3);
+          for (var j = 0; j < PK; j++) pk.push({ seg: j, t: Math.random(), s: 0.006 + Math.random() * 0.004 });
+          var pgeo = new THREE.BufferGeometry(); pgeo.setAttribute("position", new THREE.BufferAttribute(ppos, 3));
+          var pmat = new THREE.PointsMaterial({ size: 0.42, map: glow, color: col.clone(), transparent: true, depthWrite: false, blending: ADD, sizeAttenuation: true }); mats.push(pmat);
+          group.add(new THREE.Points(pgeo, pmat));
+          function updatePk() { for (var m = 0; m < PK; m++) { var f = pk[m]; f.t += f.s; if (f.t > 1) f.t = 0; var y = ys[f.seg] + (ys[f.seg + 1] - ys[f.seg]) * f.t; ppos[m * 3] = xn; ppos[m * 3 + 1] = y; ppos[m * 3 + 2] = 0; } pgeo.attributes.position.needsUpdate = true; }
+
+          function resize() { var w = hpWrap.clientWidth, h = hpWrap.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+          resize(); if ("ResizeObserver" in window) new ResizeObserver(resize).observe(hpWrap);
+          if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { labels.forEach(function (l) { l.redraw(); }); });
+
+          var rotY = -0.15, rotX = 0.08, tRotY = -0.15, tRotX = 0.08, dragging = false, px = 0, py = 0;
+          if (window.matchMedia("(hover:hover) and (pointer:fine)").matches) {
+            var heroSec = document.getElementById("hero");
+            if (heroSec) heroSec.addEventListener("pointermove", function (e) {
+              if (dragging) return; var r = heroSec.getBoundingClientRect();
+              tRotY = -0.15 + ((e.clientX - r.left) / r.width - 0.5) * 0.5;
+              tRotX = 0.08 - ((e.clientY - r.top) / r.height - 0.5) * 0.35;
+            });
+          }
+          hpWrap.addEventListener("pointerdown", function (e) { dragging = true; px = e.clientX; py = e.clientY; hpWrap.classList.add("grabbing"); try { hpWrap.setPointerCapture(e.pointerId); } catch (_) {} });
+          hpWrap.addEventListener("pointermove", function (e) { if (!dragging) return; tRotY += (e.clientX - px) * 0.008; tRotX += (e.clientY - py) * 0.008; tRotX = Math.max(-0.9, Math.min(0.9, tRotX)); px = e.clientX; py = e.clientY; });
+          function endH() { dragging = false; hpWrap.classList.remove("grabbing"); }
+          hpWrap.addEventListener("pointerup", endH); hpWrap.addEventListener("pointercancel", endH);
+
+          var activeStage = 0;
+          function computeStage() { var hs = document.getElementById("hero"); if (!hs) return; var r = hs.getBoundingClientRect(); var prog = Math.min(1, Math.max(0, -r.top / Math.max(1, r.height * 0.85))); activeStage = Math.min(4, Math.floor(prog * 5)); }
+          computeStage(); window.addEventListener("scroll", computeStage, { passive: true });
+
+          new MutationObserver(function () { var c = cssColor("--accent", "#C6F36B"); mats.forEach(function (m) { m.color.copy(c); }); labels.forEach(function (l) { l.redraw(); }); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+          var running = false, rafId = null, tms = 0;
+          function frame() {
+            if (!running) return; tms += 0.016;
+            rotY += (tRotY - rotY) * 0.08; rotX += (tRotX - rotX) * 0.08;
+            if (!dragging) rotY += 0.0015;
+            group.rotation.y = rotY; group.rotation.x = rotX;
+            nodes.forEach(function (n, idx) {
+              var hw = idx === activeStage ? 1.9 : (idx < activeStage ? 1.2 : 0.9);
+              var cw = idx === activeStage ? 1.6 : (idx < activeStage ? 1.05 : 0.8);
+              n.halo.scale.x += (hw - n.halo.scale.x) * 0.1; n.halo.scale.y = n.halo.scale.x;
+              n.core.scale.setScalar(n.core.scale.x + (cw - n.core.scale.x) * 0.1);
+            });
+            updatePk(); renderer.render(scene, camera);
+            rafId = requestAnimationFrame(frame);
+          }
+          function start() { if (!running) { running = true; frame(); } }
+          function stop() { running = false; if (rafId) cancelAnimationFrame(rafId); }
+
+          hpWrap.classList.add("webgl");
+          if ("IntersectionObserver" in window) { new IntersectionObserver(function (es) { es.forEach(function (en) { en.isIntersecting ? start() : stop(); }); }, { threshold: 0.02 }).observe(hpWrap); } else start();
+          document.addEventListener("visibilitychange", function () { if (document.hidden) stop(); else start(); });
+        } catch (e) { /* keep the SVG fallback */ }
+      };
+      // progressive: boot after load + idle so first paint / LCP stays the SVG
+      var hpKick = function () { ensureThree(function (ok) { if (ok) bootHero(); }); };
+      var hpSchedule = function () { if ("requestIdleCallback" in window) requestIdleCallback(hpKick, { timeout: 2500 }); else setTimeout(hpKick, 1200); };
+      if (document.readyState === "complete") hpSchedule(); else window.addEventListener("load", hpSchedule);
+    }
+  } catch (e) {}
+
   /* ---------- Galaxy-schema 3D constellation (WebGL / Three.js, lazy-loaded) ---------- */
   try {
     var gWrap = document.getElementById("galaxy");
@@ -340,17 +491,9 @@
     if (gWrap && gCanvas && !webglOK()) galaxyFail();
 
     if (gWrap && gCanvas && webglOK()) {
-      var THREE_URL = "vendor/three.min.js";
       var booted = false, requested = false;
 
-      function loadThree(cb) {
-        if (window.THREE) return cb();
-        var s = document.createElement("script");
-        s.src = THREE_URL; s.async = true;
-        s.onload = function () { window.THREE ? cb() : galaxyFail(); };
-        s.onerror = galaxyFail;
-        document.head.appendChild(s);
-      }
+      function loadThree(cb) { ensureThree(function (ok) { ok ? cb() : galaxyFail(); }); }
 
       function accentColor() {
         var v = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#C6F36B";
